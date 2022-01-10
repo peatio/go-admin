@@ -31,6 +31,10 @@
     Inspired by <a href="https://github.com/z-song/laravel-admin" target="_blank">laravel-admin</a>
 </p>
 
+## Notes
+
+This is PXN fly-forked version, ref [PXN-FLY.md](PXN-FLY.md)
+
 ## Preface
 
 GoAdmin is a toolkit to help you build a data visualization admin panel for your golang app.

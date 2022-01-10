@@ -19,6 +19,10 @@
     由<a href="https://github.com/z-song/laravel-admin" target="_blank">laravel-admin</a>启发
 </p>
 
+## 注意
+
+这是PXN fly-forked版本，参考[PXN-FLY.md](PXN-FLY.md)
+
 ## 前言
 
 GoAdmin 可以帮助你的golang应用快速实现数据可视化，搭建一个数据管理平台。
