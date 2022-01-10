@@ -38,7 +38,6 @@ main branch: `fly` (DO-NOT merge into master on purpose, other team used that)
 
 ## Fly Changelogs
 
-### v1.2.23-fly.1
-
+### v1.2.23-fly.1 [Compare with v1.2.23](https://github.com/GoAdminGroup/go-admin/compare/v1.2.23...peatio:v1.2.23-fly.1)
 * upgrade to golang1.16 and disable go-module-vendor way
 * make field label as CamelCase like `CustomerID` other than `Customer_id` by default after generated
