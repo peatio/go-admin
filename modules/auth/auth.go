@@ -2,12 +2,11 @@
 // Use of this source code is governed by a Apache-2.0 style
 // license that can be found in the LICENSE file.
 
+// Butterfly change: persist and atomically consume form tokens in the shared database.
+
 package auth
 
 import (
-	"sync"
-
-	"github.com/GoAdminGroup/go-admin/modules/db/dialect"
 	"github.com/GoAdminGroup/go-admin/modules/logger"
 
 	"github.com/GoAdminGroup/go-admin/context"
@@ -15,6 +14,7 @@ import (
 	"github.com/GoAdminGroup/go-admin/modules/service"
 	"github.com/GoAdminGroup/go-admin/plugins/admin/models"
 	"github.com/GoAdminGroup/go-admin/plugins/admin/modules"
+	uuid "github.com/satori/go.uuid"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -79,9 +79,8 @@ func DelCookie(ctx *context.Context, conn db.Connection) error {
 }
 
 type TokenService struct {
-	tokens CSRFToken
-	lock   sync.Mutex
-	conn   db.Connection
+	conn         db.Connection
+	valuesColumn string
 }
 
 func (s *TokenService) Name() string {
@@ -89,20 +88,7 @@ func (s *TokenService) Name() string {
 }
 
 func InitCSRFTokenSrv(conn db.Connection) (string, service.Service) {
-	list, err := db.WithDriver(conn).Table("goadmin_session").
-		Where("values", "=", "__csrf_token__").
-		All()
-	if db.CheckError(err, db.QUERY) {
-		logger.Error("csrf token query from database error: ", err)
-	}
-	tokens := make(CSRFToken, len(list))
-	for i := 0; i < len(list); i++ {
-		tokens[i] = list[i]["sid"].(string)
-	}
-	return TokenServiceKey, &TokenService{
-		tokens: tokens,
-		conn:   conn,
-	}
+	return TokenServiceKey, &TokenService{conn: conn, valuesColumn: conn.GetDelimiter() + "values" + conn.GetDelimiter2()}
 }
 
 const (
@@ -117,39 +103,40 @@ func GetTokenService(s interface{}) *TokenService {
 	panic("wrong service")
 }
 
-// AddToken add the token to the CSRFToken.
+const csrfTokenMarker = "__csrf_token__"
+
+// AddToken issues a form token only after it has been stored successfully.
 func (s *TokenService) AddToken() string {
-	s.lock.Lock()
-	defer s.lock.Unlock()
-	tokenStr := modules.Uuid()
-	s.tokens = append(s.tokens, tokenStr)
-	_, err := db.WithDriver(s.conn).Table("goadmin_session").Insert(dialect.H{
-		"sid":    tokenStr,
-		"values": "__csrf_token__",
-	})
-	if db.CheckError(err, db.INSERT) {
-		logger.Error("csrf token insert into database error: ", err)
+	token := modules.Uuid()
+	ok := s.changeToken("INSERT INTO goadmin_session (sid, "+s.valuesColumn+") VALUES (?, ?)", token)
+	if !ok {
+		return ""
 	}
-	return tokenStr
+	return token
 }
 
-// CheckToken check the given token with tokens in the CSRFToken, if exist
-// return true.
-func (s *TokenService) CheckToken(toCheckToken string) bool {
-	for i := 0; i < len(s.tokens); i++ {
-		if (s.tokens)[i] == toCheckToken {
-			s.tokens = append((s.tokens)[:i], (s.tokens)[i+1:]...)
-			err := db.WithDriver(s.conn).Table("goadmin_session").
-				Where("sid", "=", toCheckToken).
-				Where("values", "=", "__csrf_token__").
-				Delete()
-			if db.CheckError(err, db.DELETE) {
-				logger.Error("csrf token delete from database error: ", err)
-			}
-			return true
-		}
+// CheckToken consumes the stored row atomically across server instances.
+func (s *TokenService) CheckToken(token string) bool {
+	// Preserve exact token matching on case-insensitive database collations.
+	id, err := uuid.FromString(token)
+	if err != nil || id.String() != token {
+		return false
 	}
-	return false
+	return s.changeToken("DELETE FROM goadmin_session WHERE sid = ? AND "+s.valuesColumn+" = ?", token)
+}
+
+func (s *TokenService) changeToken(query, token string) bool {
+	result, err := s.conn.Exec(query, token, csrfTokenMarker)
+	if err != nil {
+		logger.Error("csrf token storage error: ", err)
+		return false
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		logger.Error("csrf token affected rows error: ", err)
+		return false
+	}
+	return n == 1
 }
 
 // CSRFToken is type of a csrf token list.
